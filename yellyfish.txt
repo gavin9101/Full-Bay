@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Yellyfish</title>
+<meta name="claude:search" content="Yellyfish is a voice-controlled camera game. Your own camera picture fills the screen like a filter, tinted like the sea, and a small pink jellyfish swims over it. Make noise into the microphone to swim up and go quiet to sink; collect glowing plankton and pearls, avoid spiky urchins, and stay silent when the sleeping eel swims past. It also plays by touch or keyboard without a camera or microphone. An arcade score-chaser in the style of voice or scream controlled games.">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden;background:#06264f}
+body{font:16px/1.4 ui-rounded,"SF Pro Rounded","Nunito","Segoe UI",system-ui,sans-serif;color:#fff;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;touch-action:none;overscroll-behavior:none}
+#probe{position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+#cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);display:none}
+#cam.on{display:block}
+#game{position:fixed;inset:0;width:100%;height:100%;display:block}
+.btns{position:fixed;z-index:3;right:max(10px,env(safe-area-inset-right));top:max(10px,env(safe-area-inset-top));display:flex;gap:8px}
+.btns[hidden]{display:none}
+.rb{width:44px;height:44px;border-radius:50%;border:2px solid rgba(255,255,255,.6);background:rgba(6,30,70,.5);color:#fff;display:grid;place-items:center;padding:0;cursor:pointer}
+.rb svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.rb.off{opacity:.55}
+.panel{position:fixed;inset:0;z-index:5;display:flex;overflow:auto;touch-action:pan-y;background:rgba(4,22,56,.5);padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
+.panel[hidden]{display:none}
+.card{width:min(100%,390px);margin:auto;flex:none;background:rgba(8,32,74,.86);border:2px solid rgba(255,255,255,.22);border-radius:26px;padding:18px 20px 16px;text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.35)}
+#logo{width:120px;height:104px;display:block;margin:0 auto -6px}
+h1,h2{margin:0;font-weight:800;letter-spacing:.01em;line-height:1.1;color:#ffb3e0;text-shadow:0 3px 0 rgba(90,40,140,.9)}
+h1{font-size:44px}
+h2{font-size:34px}
+.tag{margin:4px 0 12px;color:#bfe9ff;font-weight:600}
+.how{list-style:none;margin:0 0 14px;padding:0;text-align:left;display:grid;gap:7px}
+.how li{position:relative;padding-left:22px;line-height:1.3}
+.how li::before{content:"";position:absolute;left:2px;top:.36em;width:10px;height:10px;border-radius:50%;background:#9dffd6;box-shadow:0 0 10px #9dffd6}
+.how li:nth-child(3)::before{background:#ff7fb8;box-shadow:0 0 10px #ff7fb8}
+.how li:nth-child(4)::before{background:#ffe08a;box-shadow:0 0 10px #ffe08a}
+.how b{color:#fff}
+.how li{color:#d4ecff}
+.note{margin:0 0 12px;padding:10px 12px;border-radius:14px;background:rgba(255,224,138,.16);border:1px solid rgba(255,224,138,.5);color:#fff3cf;text-align:left;line-height:1.35}
+.note[hidden]{display:none}
+button[hidden]{display:none}
+button{font:inherit;color:#fff}
+.big,.ghost{display:block;width:100%;min-height:50px;border-radius:16px;font-weight:800;font-size:18px;cursor:pointer;padding:10px 14px}
+.big{border:0;background:linear-gradient(#ff8fd0,#d660c8);box-shadow:0 4px 0 #8a2f8e;text-shadow:0 1px 0 rgba(90,20,90,.6)}
+.big:active{transform:translateY(2px);box-shadow:0 2px 0 #8a2f8e}
+.big:disabled{opacity:.6}
+.ghost{margin-top:10px;background:transparent;border:2px solid rgba(255,255,255,.45);font-size:16px;min-height:46px}
+.ghost:active{background:rgba(255,255,255,.12)}
+button:focus-visible{outline:3px solid #ffe08a;outline-offset:2px}
+.fine{margin:12px 0 0;font-size:13px;line-height:1.35;color:#a9cfee}
+.score{font-size:64px;font-weight:800;line-height:1;margin:8px 0 2px;color:#fff;text-shadow:0 4px 0 rgba(90,40,140,.9)}
+</style>
+</head>
+<body>
+<div id="probe"></div>
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="game"></canvas>
+
+<div class="btns" id="btns" hidden>
+  <button class="rb" id="pauseBtn" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+  <button class="rb" id="sndBtn" aria-label="Game sounds on or off"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10H4z"/><path id="sndWave" d="M16.5 8.5a5 5 0 0 1 0 7"/></svg></button>
+</div>
+
+<div class="panel" id="start">
+  <div class="card">
+    <canvas id="logo"></canvas>
+    <h1>Yellyfish</h1>
+    <p class="tag">A noisy little camera game</p>
+    <ul class="how">
+      <li><b>Make noise</b> to swim up. Louder is faster.</li>
+      <li><b>Go quiet</b> to sink.</li>
+      <li><b>Catch the glow.</b> Stay clear of the spiky urchins.</li>
+      <li><b>Shh!</b> Stay silent while the eel sleeps past.</li>
+    </ul>
+    <p class="note" id="note" hidden></p>
+    <button class="big" id="go">Start with camera and mic</button>
+    <button class="ghost" id="touch">Play by touch instead</button>
+    <p class="fine">Your camera and microphone stay on this device. Nothing is recorded or sent.</p>
+  </div>
+</div>
+
+<div class="panel" id="pause" hidden>
+  <div class="card">
+    <h2>Paused</h2>
+    <p class="tag">Take a breath.</p>
+    <button class="big" id="resume">Carry on</button>
+    <button class="ghost" id="quit">Back to start</button>
+  </div>
+</div>
+
+<div class="panel" id="over" hidden>
+  <div class="card">
+    <h2 id="overTitle">Out of puff</h2>
+    <div class="score" id="fScore">0</div>
+    <p class="tag" id="fBest"></p>
+    <p class="fine" id="fStats" style="margin:0 0 14px"></p>
+    <button class="big" id="again">Play again</button>
+    <button class="ghost" id="home">Back to start</button>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const rand = (a, b) => a + Math.random() * (b - a);
+const TAU = Math.PI * 2;
+const FONT = 'ui-rounded,"SF Pro Rounded","Nunito","Segoe UI",system-ui,sans-serif';
+
+const cv = $('game'), cx = cv.getContext('2d');
+const video = $('cam');
+const logo = $('logo'), lx = logo.getContext('2d');
+
+let W = 0, H = 0, DPR = 1, S = 1, safeT = 0, safeB = 0, yMin = 0, yMax = 0;
+let seaGrad = null, tintGrad = null;
+const SPR = {};
+
+/* ---------- sprites and sizing ---------- */
+function glowSprite(rgb) {
+  const r = 48, c = document.createElement('canvas');
+  c.width = c.height = r * 2;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(r, r, 0, r, r, r);
+  gr.addColorStop(0, 'rgba(' + rgb + ',.85)');
+  gr.addColorStop(.3, 'rgba(' + rgb + ',.34)');
+  gr.addColorStop(1, 'rgba(' + rgb + ',0)');
+  g.fillStyle = gr; g.fillRect(0, 0, r * 2, r * 2);
+  return c;
+}
+SPR.plankton = glowSprite('150,255,214');
+SPR.pearl = glowSprite('255,236,170');
+SPR.jelly = glowSprite('255,150,222');
+SPR.urchin = glowSprite('255,80,150');
+
+function resize() {
+  W = window.innerWidth; H = window.innerHeight;
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  S = clamp(Math.min(W, H) / 390, 0.75, 1.6);
+  const cs = getComputedStyle($('probe'));
+  safeT = Math.max(10, parseFloat(cs.paddingTop) || 0);
+  safeB = parseFloat(cs.paddingBottom) || 0;
+  yMin = safeT + 56 + 30 * S;
+  yMax = H - safeB - 44 * S;
+  seaGrad = cx.createLinearGradient(0, 0, 0, H);
+  seaGrad.addColorStop(0, '#1fa9c9'); seaGrad.addColorStop(.55, '#0f5f9c'); seaGrad.addColorStop(1, '#06264f');
+  tintGrad = cx.createLinearGradient(0, 0, 0, H);
+  tintGrad.addColorStop(0, 'rgba(20,150,200,.20)'); tintGrad.addColorStop(.6, 'rgba(10,80,150,.30)'); tintGrad.addColorStop(1, 'rgba(4,30,80,.50)');
+  const lw = 120, lh = 104;
+  logo.width = lw * DPR; logo.height = lh * DPR;
+  G.jelly.x = W * 0.28;
+  G.jelly.y = clamp(G.jelly.y || (yMin + yMax) / 2, yMin, yMax);
+}
+
+/* ---------- game state ---------- */
+const G = {
+  state: 'menu', mode: 'touch', t: 0, clock: 0, score: 0, best: 0, lives: 3, mult: 1, spd: 0,
+  ents: [], parts: [], texts: [], bubbles: [], nextSpawn: 0, lastF: 0.6, sets: 0,
+  jelly: { x: 0, y: 0, vy: 0, pulse: 0, inv: 0, mouth: 0, blink: 0 },
+  eel: null, eelAt: 16, shake: 0, cd: 0, toast: '', toastT: 0,
+  stats: { glow: 0, pearls: 0, sneaks: 0 }
+};
+try { G.best = parseInt(localStorage.getItem('yellyfish.best'), 10) || 0; } catch (e) {}
+
+/* ---------- audio out ---------- */
+let actx = null, master = null, sfxOn = true;
+function initAudio() {
+  if (!actx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) {
+      try { actx = new AC(); master = actx.createGain(); master.gain.value = 0.5; master.connect(actx.destination); } catch (e) { actx = null; }
+    }
+  }
+  if (actx && actx.state !== 'running') { try { actx.resume(); } catch (e) {} }
+}
+function tone(f, d, o) {
+  if (!actx || !sfxOn || actx.state !== 'running') return;
+  o = o || {};
+  const t0 = actx.currentTime + (o.delay || 0);
+  const osc = actx.createOscillator(), g = actx.createGain();
+  osc.type = o.type || 'sine';
+  osc.frequency.setValueAtTime(f, t0);
+  if (o.to) osc.frequency.exponentialRampToValueAtTime(o.to, t0 + d);
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(o.vol || 0.1, t0 + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
+  osc.connect(g); g.connect(master);
+  osc.start(t0); osc.stop(t0 + d + 0.03);
+}
+const sfx = {
+  glow: n => tone(620 + n * 46, 0.07, { type: 'triangle', vol: 0.07 }),
+  string: () => { tone(784, 0.09, { vol: 0.08 }); tone(1175, 0.12, { vol: 0.08, delay: 0.07 }); },
+  pearl: () => { tone(988, 0.1, { vol: 0.09 }); tone(1319, 0.1, { vol: 0.09, delay: 0.08 }); tone(1976, 0.16, { vol: 0.08, delay: 0.16 }); },
+  hit: () => { tone(170, 0.22, { type: 'sawtooth', vol: 0.12, to: 60 }); },
+  shh: () => { tone(330, 0.16, { vol: 0.06 }); tone(247, 0.22, { vol: 0.06, delay: 0.16 }); },
+  sneak: () => { tone(523, 0.09, { vol: 0.08 }); tone(659, 0.09, { vol: 0.08, delay: 0.08 }); tone(784, 0.14, { vol: 0.08, delay: 0.16 }); },
+  snap: () => { tone(420, 0.3, { type: 'square', vol: 0.1, to: 90 }); },
+  tick: () => tone(520, 0.08, { vol: 0.07 }),
+  go: () => tone(880, 0.2, { vol: 0.09 }),
+  over: () => { tone(440, 0.16, { vol: 0.09 }); tone(349, 0.16, { vol: 0.09, delay: 0.15 }); tone(262, 0.3, { vol: 0.09, delay: 0.3 }); }
+};
+
+/* ---------- microphone and camera (all on this device) ---------- */
+const mic = { on: false, an: null, buf: null, float: true, db: -100, floor: -55, peak: -29, level: 0, cal: null };
+const cam = { on: false };
+const streams = [];
+
+function micSetup(stream) {
+  const src = actx.createMediaStreamSource(stream);
+  const hp = actx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 110;
+  const an = actx.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = 0;
+  src.connect(hp); hp.connect(an);           // analysed only; never sent to the speaker or anywhere else
+  mic.an = an; mic.src = src;
+  mic.float = typeof an.getFloatTimeDomainData === 'function';
+  mic.buf = mic.float ? new Float32Array(an.fftSize) : new Uint8Array(an.fftSize);
+  mic.on = true;
+}
+function micRead(dt) {
+  if (!mic.on) return;
+  const b = mic.buf; let sum = 0;
+  if (mic.float) { mic.an.getFloatTimeDomainData(b); for (let i = 0; i < b.length; i++) sum += b[i] * b[i]; }
+  else { mic.an.getByteTimeDomainData(b); for (let i = 0; i < b.length; i++) { const v = (b[i] - 128) / 128; sum += v * v; } }
+  const db = 10 * Math.log10(sum / b.length + 1e-10);
+  mic.db += (db - mic.db) * Math.min(1, dt * (db > mic.db ? 40 : 10));
+  if (mic.cal) mic.cal.push(db);
+  else {
+    if (mic.db < mic.floor) mic.floor += (mic.db - mic.floor) * Math.min(1, dt * 3);
+    else mic.floor += Math.min(mic.db - mic.floor, dt * 1.2);   // creep up, so steady background noise stops counting as a voice
+    mic.floor = clamp(mic.floor, -72, -28);
+    if (mic.db > mic.peak) mic.peak = mic.db;
+    else mic.peak += (mic.floor + 26 - mic.peak) * dt * 0.04;
+  }
+  const thr = mic.floor + 9, span = Math.max(13, mic.peak - thr);
+  mic.level = clamp((mic.db - thr) / span, 0, 1);
+}
+function micCalDone() {
+  const a = mic.cal; mic.cal = null;
+  if (a && a.length > 8) {
+    a.sort((p, q) => p - q);
+    mic.floor = clamp(a[Math.floor(a.length * 0.4)], -72, -28);
+    mic.peak = mic.floor + 26;
+  }
+}
+function useStream(s) {
+  streams.push(s);
+  if (s.getVideoTracks().length) {
+    video.srcObject = s; video.classList.add('on'); cam.on = true;
+    const p = video.play(); if (p && p.catch) p.catch(() => {});
+  }
+  if (s.getAudioTracks().length && actx && !mic.on) { try { micSetup(s); } catch (e) {} }
+}
+async function askMedia() {
+  initAudio();
+  if (mic.on) { beginVoice(); return; }
+  const go = $('go');
+  go.disabled = true;
+  setNote('Asking for your camera and microphone…');
+  const md = navigator.mediaDevices;
+  if (md && md.getUserMedia) {
+    const a = { echoCancellation: true, noiseSuppression: false, autoGainControl: false };
+    const v = { facingMode: 'user' };
+    try { useStream(await md.getUserMedia({ video: v, audio: a })); }
+    catch (e) {
+      if (!mic.on) { try { useStream(await md.getUserMedia({ audio: a })); } catch (e2) {} }
+      if (!cam.on) { try { useStream(await md.getUserMedia({ video: v })); } catch (e3) {} }
+    }
+  }
+  go.disabled = false;
+  if (mic.on) { beginVoice(); return; }
+  let framed = false, barred = false;
+  try { framed = window.self !== window.top; } catch (e) { framed = true; }
+  try { const pp = document.permissionsPolicy || document.featurePolicy; if (pp && pp.allowsFeature) barred = !pp.allowsFeature('camera') && !pp.allowsFeature('microphone'); } catch (e) {}
+  const why = (window.isSecureContext === false)
+    ? 'The camera and microphone only work on a web address that starts with https.'
+    : (framed || barred)
+      ? 'This viewer blocks the camera and microphone. They work when the game is open in a browser at its own https address.'
+      : 'To use them, allow the camera and microphone for this page in your browser settings.';
+  setNote((cam.on ? 'No microphone here, so use touch. Your camera is on. ' : 'No camera or microphone here. You can still play by touch. ') +
+    'Hold the screen to swim up and let go to sink. ' + why);
+  if ((framed || barred) && !cam.on) go.hidden = true;
+  go.textContent = 'Try camera and mic again';
+  $('touch').textContent = 'Play by touch';
+  $('touch').className = 'big'; go.className = 'ghost';
+  $('touch').parentNode.insertBefore($('touch'), go);
+  go.style.marginTop = '10px'; $('touch').style.marginTop = '0';
+}
+function setNote(t) { const n = $('note'); n.textContent = t; n.hidden = !t; }
+function beginVoice() {
+  G.mode = 'voice'; setNote('');
+  if (!cam.on) { G.toast = 'No camera, so here is the sea instead.'; G.toastT = 5; }
+  startCountdown();
+}
+window.addEventListener('pagehide', () => { streams.forEach(s => s.getTracks().forEach(t => t.stop())); });
+
+/* ---------- input ---------- */
+let hold = false;
+cv.addEventListener('pointerdown', e => { hold = true; initAudio(); e.preventDefault(); });
+['pointerup', 'pointercancel', 'blur'].forEach(n => window.addEventListener(n, () => { hold = false; }));
+window.addEventListener('keydown', e => {
+  if (e.code === 'Space' || e.code === 'ArrowUp') { if (G.state === 'play') { hold = true; e.preventDefault(); } }
+  else if (e.code === 'KeyP' || e.code === 'Escape') { if (G.state === 'play') pause(); else if (G.state === 'paused') resume(); }
+});
+window.addEventListener('keyup', e => { if (e.code === 'Space' || e.code === 'ArrowUp') hold = false; });
+function inputLevel() { return Math.max(mic.on && G.mode === 'voice' ? mic.level : 0, hold ? 0.7 : 0); }
+
+/* ---------- flow ---------- */
+function show(id, on) { $(id).hidden = !on; }
+function resetRun() {
+  G.t = 0; G.score = 0; G.lives = 3; G.mult = 1; G.ents.length = 0; G.parts.length = 0; G.texts.length = 0;
+  G.nextSpawn = 0; G.lastF = 0.6; G.sets = 0; G.eel = null; G.eelAt = 16; G.shake = 0;
+  G.stats.glow = G.stats.pearls = G.stats.sneaks = 0;
+  const j = G.jelly; j.y = yMin + (yMax - yMin) * 0.6; j.vy = 0; j.inv = 0; j.mouth = 0;
+}
+function startCountdown() {
+  show('start', false); show('over', false); show('pause', false); show('btns', true);
+  resetRun(); hold = false;
+  G.state = 'countdown'; G.cd = 3; G.cdTick = 3; keepAwake();
+  if (G.mode === 'voice') mic.cal = [];
+  sfx.tick();
+}
+let wake = null;
+function keepAwake() {
+  try { if (navigator.wakeLock && !wake) navigator.wakeLock.request('screen').then(w => { wake = w; w.addEventListener('release', () => { wake = null; }); }).catch(() => {}); } catch (e) {}
+}
+function startPlay() { if (G.mode === 'voice') micCalDone(); G.state = 'play'; sfx.go(); }
+function pause() { if (G.state !== 'play') return; G.state = 'paused'; hold = false; show('pause', true); }
+function resume() { if (G.state !== 'paused') return; initAudio(); keepAwake(); show('pause', false); G.state = 'play'; }
+function toMenu() { G.state = 'menu'; show('pause', false); show('over', false); show('btns', false); show('start', true); G.ents.length = 0; G.eel = null; }
+function gameOver() {
+  G.state = 'over'; sfx.over();
+  const nb = G.score > G.best;
+  if (nb) { G.best = G.score; try { localStorage.setItem('yellyfish.best', String(G.best)); } catch (e) {} }
+  $('fScore').textContent = G.score;
+  $('fBest').textContent = nb && G.score > 0 ? 'New best!' : 'Best: ' + G.best;
+  const st = G.stats;
+  $('fStats').textContent = st.glow + ' glow caught · ' + st.pearls + (st.pearls === 1 ? ' pearl' : ' pearls') + ' · ' + st.sneaks + (st.sneaks === 1 ? ' eel' : ' eels') + ' sneaked past';
+  show('btns', false);
+  setTimeout(() => { if (G.state === 'over') show('over', true); }, 650);
+}
+$('go').onclick = askMedia;
+$('touch').onclick = () => { initAudio(); G.mode = 'touch'; setNote(''); startCountdown(); };
+$('again').onclick = () => { initAudio(); startCountdown(); };
+$('home').onclick = toMenu;
+$('quit').onclick = toMenu;
+$('resume').onclick = resume;
+$('pauseBtn').onclick = pause;
+$('sndBtn').onclick = () => { sfxOn = !sfxOn; $('sndBtn').classList.toggle('off', !sfxOn); $('sndWave').style.display = sfxOn ? '' : 'none'; initAudio(); };
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+
+/* ---------- world ---------- */
+const fy = f => yMin + f * (yMax - yMin);
+function addText(x, y, s, col, size) { G.texts.push({ x, y, s, col: col || '#fff', size: size || 20, life: 1.1 }); }
+function burst(x, y, col, n) {
+  for (let i = 0; i < n; i++) {
+    const a = rand(0, TAU), v = rand(40, 150) * S;
+    G.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(.35, .7), max: .7, col, r: rand(2, 4.5) * S });
+  }
+}
+function dot(x, f, grp) { G.ents.push({ k: 'p', x, y: fy(f), r: 6 * S, grp, ph: rand(0, TAU) }); grp.n++; }
+function urchin(x, f, bob) { G.ents.push({ k: 'u', x, y: fy(f), y0: fy(f), r: 19 * S, rot: rand(0, TAU), ph: rand(0, TAU), bob: bob || 0 }); }
+function pearl(x, f) { G.ents.push({ k: 'pearl', x, y: fy(f), r: 11 * S, ph: rand(0, TAU) }); }
+
+function spawnSet() {
+  const U = 46 * S, x0 = W + 40 * S, v = G.spd;
+  const mdf = Math.min(0.12, 0.26 * U / v);        // biggest height step between two dots that is fair to follow
+  const d = clamp(G.t / 80, 0, 1);
+  const grp = { n: 0, got: 0 };
+  let len = 0, f0 = clamp(G.lastF, 0.1, 0.9);
+  const bag = G.sets === 0 ? ['line'] : G.sets === 1 ? ['arc'] :
+    ['arc', 'arc', 'arc', 'bump', 'bump', 'pearl', 'zig', 'gate'].concat(d > .25 ? ['gate', 'bump', 'drift'] : []).concat(d > .6 ? ['gate', 'drift'] : []);
+  const kind = bag[Math.floor(Math.random() * bag.length)];
+  if (kind === 'line') {
+    for (let i = 0; i < 5; i++) dot(x0 + i * U, f0, grp);
+    len = 5 * U;
+  } else if (kind === 'arc') {
+    const n = 8, far = f0 > .5 ? rand(.08, .32) : rand(.68, .92);
+    const f1 = f0 + clamp(far - f0, -mdf * (n - 1) / 1.5, mdf * (n - 1) / 1.5);
+    for (let i = 0; i < n; i++) { const u = i / (n - 1), e = u * u * (3 - 2 * u); dot(x0 + i * U, f0 + (f1 - f0) * e, grp); }
+    len = n * U; f0 = f1;
+  } else if (kind === 'zig') {
+    const n = 10, amp = Math.min(.2, mdf * 2.2), mid = clamp(f0, .1 + amp, .9 - amp);
+    for (let i = 0; i < n; i++) dot(x0 + i * U, mid + Math.sin(i / (n - 1) * TAU) * amp, grp);
+    len = n * U; f0 = mid;
+  } else if (kind === 'bump') {
+    const dir = f0 > .5 ? -1 : 1, steps = Math.max(2, Math.ceil(.27 / mdf)), a = dir * Math.min(.27, steps * mdf);
+    let i = 0;
+    dot(x0, f0, grp); i++;
+    for (let k = 1; k <= steps; k++) dot(x0 + (i++) * U, f0 + a * k / steps, grp);
+    const ux = x0 + i * U; dot(ux, f0 + a, grp); i++;
+    urchin(ux, f0);
+    for (let k = steps - 1; k >= 0; k--) dot(x0 + (i++) * U, f0 + a * k / steps, grp);
+    len = i * U;
+  } else if (kind === 'gate') {
+    const c = clamp(f0 + rand(-.15, .15), .22, .78), gx = x0 + 2 * U;
+    if (c - .32 > -.06) urchin(gx, Math.max(0.02, c - .32));
+    if (c + .32 < 1.06) urchin(gx, Math.min(0.98, c + .32));
+    for (let i = 0; i < 5; i++) dot(x0 + i * U, c, grp);
+    len = 5 * U; f0 = c;
+  } else if (kind === 'pearl') {
+    const top = f0 > .5 ? false : true, target = top ? .03 : .97;
+    const steps = Math.max(3, Math.ceil(Math.abs(target - f0) / mdf));
+    for (let k = 0; k < steps; k++) dot(x0 + k * U, f0 + (target - f0) * (k / steps), grp);
+    pearl(x0 + steps * U, target);
+    urchin(x0 + (steps + .2) * U, top ? .42 : .58);
+    len = (steps + 1) * U; f0 = target;
+  } else { // drift: a bobbing urchin with a calm line beside it
+    const lane = f0 > .5 ? rand(.12, .28) : rand(.72, .88);
+    const steps = Math.max(2, Math.ceil(Math.abs(lane - f0) / mdf));
+    for (let k = 0; k <= steps; k++) dot(x0 + k * U, f0 + (lane - f0) * (k / steps), grp);
+    for (let k = 1; k <= 3; k++) dot(x0 + (steps + k) * U, lane, grp);
+    urchin(x0 + (steps + 2) * U, lane > .5 ? lane - .42 : lane + .42, .1);
+    len = (steps + 4) * U; f0 = lane;
+  }
+  G.lastF = clamp(f0, 0.05, 0.95); G.sets++;
+  return len + v * rand(.9, 1.35) * (1 - .3 * d);
+}
+
+function loseLife(msg) {
+  const j = G.jelly;
+  G.lives--; j.inv = 1.7; G.mult = 1; G.shake = .35;
+  burst(j.x, j.y, '#ff8fc4', 14);
+  addText(j.x + 10 * S, j.y - 34 * S, msg, '#ffd0e4', 20);
+  if (G.lives <= 0) gameOver();
+}
+
+function update(dt) {
+  G.t += dt;
+  const j = G.jelly, lvl = inputLevel(), PH = yMax - yMin;
+  G.spd = (0.30 + Math.min(G.t, 90) * 0.0022) * Math.max(W, 340);
+
+  // jellyfish: noise pushes it up, silence lets it sink
+  const tv = lvl > 0.04 ? -(0.2 + 0.5 * lvl) * PH : 0.34 * PH;
+  j.vy += (tv - j.vy) * Math.min(1, dt * 6);
+  j.y += j.vy * dt;
+  if (j.y < yMin) { j.y = yMin; if (j.vy < 0) j.vy = 0; }
+  if (j.y > yMax) { j.y = yMax; if (j.vy > 0) j.vy = 0; }
+  j.pulse += dt * (2.4 + lvl * 9);
+  j.mouth += (lvl - j.mouth) * Math.min(1, dt * 14);
+  if (j.inv > 0) j.inv -= dt;
+  if (lvl > 0.1 && Math.random() < dt * (4 + lvl * 14))
+    G.parts.push({ x: j.x + rand(-6, 6) * S, y: j.y - 4 * S, vx: rand(-14, 14) * S, vy: -rand(40, 90) * S, life: .9, max: .9, col: null, r: rand(2, 5) * S });
+
+  // the eel: stop sets, clear the water, warn, then listen while it passes
+  const e = G.eel;
+  if (!e && G.t >= G.eelAt && G.state === 'play') G.eel = { ph: 'clear', t: 0, noise: 0, x: W + 80 * S };
+  if (e) {
+    e.t += dt;
+    const eelLen = 300 * S, es = (W + eelLen + 80 * S) / 3.3;
+    if (e.ph === 'clear') { if (!G.ents.some(n => n.x > j.x - 50 * S)) { e.ph = 'warn'; e.t = 0; sfx.shh(); } }
+    else if (e.ph === 'warn') { if (e.t > 1.8) { e.ph = 'pass'; e.t = 0; } }
+    else if (e.ph === 'pass') {
+      e.x -= es * dt;
+      if (lvl > 0.14) e.noise += dt; else e.noise = Math.max(0, e.noise - dt * .5);
+      if (e.noise >= 0.45) { e.ph = 'woke'; e.t = 0; sfx.snap(); loseLife('You woke the eel!'); }
+      else if (e.x < -eelLen) {
+        const pts = 100 * G.mult; G.score += pts; G.stats.sneaks++; G.mult = Math.min(5, G.mult + 1);
+        addText(W / 2, fy(.4), 'Sneaky! +' + pts, '#fff3b0', 26); sfx.sneak();
+        G.eel = null; G.eelAt = G.t + rand(18, 26); G.nextSpawn = 30 * S;
+      }
+    } else { // woke: a hard stare, then it bolts
+      if (e.t > 0.6) e.x -= es * 2.8 * dt;
+      if (e.x < -eelLen) { G.eel = null; G.eelAt = G.t + rand(18, 26); G.nextSpawn = 30 * S; }
+    }
+  }
+  if (G.state !== 'play') return;
+
+  // sets of plankton and urchins
+  if (!G.eel) { G.nextSpawn -= G.spd * dt; if (G.nextSpawn <= 0) G.nextSpawn = spawnSet(); }
+
+  for (let i = G.ents.length - 1; i >= 0; i--) {
+    const n = G.ents[i];
+    n.x -= G.spd * dt;
+    if (n.k === 'u') { n.rot += dt * .6; if (n.bob) n.y = n.y0 + Math.sin(G.t * 1.7 + n.ph) * n.bob * PH; }
+    if (n.x < -60 * S) { G.ents.splice(i, 1); continue; }
+    const dx = n.x - j.x, dy = n.y - j.y, dist = Math.hypot(dx, dy);
+    if (n.k === 'p' && dist < 34 * S) {
+      G.ents.splice(i, 1); n.grp.got++;
+      G.score += 10 * G.mult; G.stats.glow++;
+      burst(n.x, n.y, '#b9ffe2', 5); sfx.glow(n.grp.got);
+      if (n.grp.got === n.grp.n && n.grp.n >= 4 && G.mult < 5) { G.mult++; addText(j.x + 14 * S, j.y - 36 * S, '\u00d7' + G.mult, '#9dffd6', 24); sfx.string(); }
+    } else if (n.k === 'pearl' && dist < 36 * S) {
+      G.ents.splice(i, 1); const pts = 50 * G.mult;
+      G.score += pts; G.stats.pearls++; burst(n.x, n.y, '#fff0b8', 14);
+      addText(n.x, n.y + (n.y < H / 2 ? 30 : -30) * S, 'Pearl! +' + pts, '#fff3b0', 22); sfx.pearl();
+    } else if (n.k === 'u' && j.inv <= 0 && dist < 15 * S + n.r * .85) {
+      sfx.hit(); loseLife('Ouch!');
+      if (G.state !== 'play') return;
+    }
+  }
+}
+
+function ambient(dt) {
+  G.clock += dt;
+  if (G.bubbles.length < 16 && Math.random() < dt * 3)
+    G.bubbles.push({ x: rand(0, W), y: H + 10, r: rand(2, 7) * S, v: rand(20, 55) * S, ph: rand(0, TAU) });
+  for (let i = G.bubbles.length - 1; i >= 0; i--) { const b = G.bubbles[i]; b.y -= b.v * dt; b.x += Math.sin(G.clock * 1.5 + b.ph) * 8 * dt; if (b.y < -12) G.bubbles.splice(i, 1); }
+  for (let i = G.parts.length - 1; i >= 0; i--) { const p = G.parts[i]; p.life -= dt; if (p.life <= 0) { G.parts.splice(i, 1); continue; } p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= (1 - dt * 2); if (p.col) p.vy *= (1 - dt * 2); }
+  for (let i = G.texts.length - 1; i >= 0; i--) { const t = G.texts[i]; t.life -= dt; t.y -= 26 * S * dt; if (t.life <= 0) G.texts.splice(i, 1); }
+  if (G.shake > 0) G.shake -= dt;
+  if (G.toastT > 0) G.toastT -= dt;
+  if (G.state === 'countdown') {
+    G.cd -= dt;
+    const n = Math.ceil(G.cd);
+    if (n < G.cdTick && n > 0) { G.cdTick = n; sfx.tick(); }
+    if (G.cd <= 0) startPlay();
+  }
+  if (G.state !== 'play') { const j = G.jelly; j.pulse += dt * 2.4; j.mouth += (0 - j.mouth) * Math.min(1, dt * 8); }
+}
+
+/* ---------- drawing ---------- */
+function label(c, s, x, y, size, col, align) {
+  c.font = '800 ' + Math.round(size) + 'px ' + FONT;
+  c.textAlign = align || 'center'; c.textBaseline = 'middle';
+  c.lineJoin = 'round'; c.lineWidth = Math.max(3, size * .22); c.strokeStyle = 'rgba(6,24,66,.8)';
+  c.strokeText(s, x, y); c.fillStyle = col || '#fff'; c.fillText(s, x, y);
+}
+function pill(c, x, y, w, h, col) {
+  const r = h / 2; c.beginPath();
+  c.moveTo(x + r, y); c.lineTo(x + w - r, y); c.arc(x + w - r, y + r, r, -Math.PI / 2, Math.PI / 2);
+  c.lineTo(x + r, y + h); c.arc(x + r, y + r, r, Math.PI / 2, Math.PI * 1.5); c.closePath();
+  c.fillStyle = col; c.fill();
+}
+function heart(c, x, y, s, full) {
+  c.beginPath(); c.moveTo(x, y + s * .9);
+  c.bezierCurveTo(x - s * 1.35, y - s * .05, x - s * .6, y - s, x, y - s * .3);
+  c.bezierCurveTo(x + s * .6, y - s, x + s * 1.35, y - s * .05, x, y + s * .9); c.closePath();
+  c.fillStyle = full ? '#ff6fa8' : 'rgba(6,24,66,.45)'; c.fill();
+  c.lineWidth = 2; c.strokeStyle = full ? '#fff' : 'rgba(255,255,255,.5)'; c.stroke();
+}
+
+function drawJelly(c, x, y, s, lvl, ph, vy, alpha) {
+  c.save(); c.translate(x, y); c.globalAlpha = alpha;
+  c.drawImage(SPR.jelly, -58 * s, -62 * s, 116 * s, 116 * s);
+  const sq = Math.sin(ph) * .09 * (.5 + lvl * .8);
+  const bw = 29 * s * (1 + sq), bh = 26 * s * (1 - sq), base = bh * .45;
+  const lean = clamp(vy / (260 * s), -1, 1), tl = 7.2 * s * (1 - lean * .32);
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  for (let i = 0; i < 5; i++) {
+    const bx = (-.72 + i * .36) * bw, n = (i === 1 || i === 3) ? 8 : 6;
+    c.beginPath(); c.moveTo(bx, base);
+    for (let k = 1; k <= n; k++) c.lineTo(bx + Math.sin(ph * .8 + i * 1.3 + k * .75) * 1.5 * s * k, base + k * tl);
+    c.strokeStyle = i % 2 ? 'rgba(255,214,240,.9)' : 'rgba(206,180,255,.9)';
+    c.lineWidth = (i % 2 ? 3.6 : 2.6) * s; c.stroke();
+  }
+  c.beginPath(); c.moveTo(-bw, base);
+  c.bezierCurveTo(-bw, -bh * 1.25, bw, -bh * 1.25, bw, base);
+  for (let i = 0; i < 4; i++) c.quadraticCurveTo(bw - (i + .5) * bw / 2, base + 8 * s, bw - (i + 1) * bw / 2, base);
+  c.closePath();
+  const g = c.createLinearGradient(0, -bh, 0, base);
+  g.addColorStop(0, 'rgba(255,184,226,.95)'); g.addColorStop(1, 'rgba(178,140,255,.9)');
+  c.fillStyle = g; c.fill();
+  c.lineWidth = 2.2 * s; c.strokeStyle = 'rgba(255,255,255,.85)'; c.stroke();
+  c.save(); c.translate(-bw * .42, -bh * .5); c.rotate(-.55);
+  c.beginPath(); c.ellipse(0, 0, bw * .24, bh * .13, 0, 0, TAU); c.fillStyle = 'rgba(255,255,255,.5)'; c.fill(); c.restore();
+  const ey = -bh * .22, ex = bw * .36, blink = (ph % 23) < .5 ? .15 : 1;
+  c.fillStyle = 'rgba(255,120,180,.45)';
+  c.beginPath(); c.arc(-bw * .62, bh * .08, 4.2 * s, 0, TAU); c.arc(bw * .62, bh * .08, 4.2 * s, 0, TAU); c.fill();
+  c.fillStyle = '#2a1a5e';
+  c.beginPath(); c.ellipse(-ex, ey, 4.2 * s, 4.2 * s * blink, 0, 0, TAU); c.ellipse(ex, ey, 4.2 * s, 4.2 * s * blink, 0, 0, TAU); c.fill();
+  if (blink === 1) { c.fillStyle = '#fff'; c.beginPath(); c.arc(-ex + 1.4 * s, ey - 1.5 * s, 1.4 * s, 0, TAU); c.arc(ex + 1.4 * s, ey - 1.5 * s, 1.4 * s, 0, TAU); c.fill(); }
+  if (lvl < .06) { c.beginPath(); c.arc(0, bh * .02, 5 * s, Math.PI * .15, Math.PI * .85); c.strokeStyle = '#2a1a5e'; c.lineWidth = 2 * s; c.stroke(); }
+  else { c.beginPath(); c.ellipse(0, bh * .12, (3 + 3 * lvl) * s, (2 + 5 * lvl) * s, 0, 0, TAU); c.fillStyle = '#5a1f5e'; c.fill(); }
+  c.restore();
+}
+
+function drawUrchin(c, n) {
+  const j = G.jelly, r = n.r;
+  c.save(); c.translate(n.x, n.y);
+  c.globalAlpha = .55; c.drawImage(SPR.urchin, -r * 2.4, -r * 2.4, r * 4.8, r * 4.8); c.globalAlpha = 1;
+  c.save(); c.rotate(n.rot); c.beginPath();
+  const sp = 13;
+  for (let i = 0; i < sp * 2; i++) { const a = i / (sp * 2) * TAU, rr = i % 2 ? r * .92 : r * 1.5; c.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+  c.closePath(); c.fillStyle = '#2b1650'; c.fill(); c.lineWidth = 2 * S; c.lineJoin = 'round'; c.strokeStyle = '#ff7fb8'; c.stroke(); c.restore();
+  c.beginPath(); c.arc(0, 0, r * .9, 0, TAU); c.fillStyle = '#3d2270'; c.fill();
+  const a = Math.atan2(j.y - n.y, j.x - n.x), px = Math.cos(a) * r * .1, py = Math.sin(a) * r * .1;
+  c.fillStyle = '#fff'; c.beginPath(); c.arc(-r * .32, -r * .05, r * .23, 0, TAU); c.arc(r * .32, -r * .05, r * .23, 0, TAU); c.fill();
+  c.fillStyle = '#1a0d33'; c.beginPath(); c.arc(-r * .32 + px, -r * .05 + py, r * .11, 0, TAU); c.arc(r * .32 + px, -r * .05 + py, r * .11, 0, TAU); c.fill();
+  c.strokeStyle = '#1a0d33'; c.lineWidth = 2.4 * S; c.lineCap = 'round';
+  c.beginPath(); c.moveTo(-r * .6, -r * .42); c.lineTo(-r * .12, -r * .26); c.moveTo(r * .6, -r * .42); c.lineTo(r * .12, -r * .26); c.stroke();
+  c.beginPath(); c.arc(0, r * .55, r * .22, Math.PI * 1.15, Math.PI * 1.85); c.stroke();
+  c.restore();
+}
+
+function drawEel(c, e) {
+  const N = 26, sp = 11.5 * S, y0 = fy(.36), t = G.clock, awake = e.ph === 'woke';
+  const px = i => e.x + i * sp, py = i => y0 + Math.sin(i * .42 - t * (awake ? 9 : 3.4)) * 15 * S * (.25 + i / N);
+  const rr = i => 18 * S * (1 - i / N * .78);
+  c.fillStyle = 'rgba(200,255,232,.9)';
+  for (let i = N - 1; i >= 0; i--) { c.beginPath(); c.arc(px(i), py(i), rr(i) + 2.2 * S, 0, TAU); c.fill(); }
+  for (let i = N - 1; i >= 0; i--) { c.beginPath(); c.arc(px(i), py(i), rr(i), 0, TAU); c.fillStyle = i % 2 ? '#1f6f5f' : '#1a6455'; c.fill(); }
+  c.fillStyle = '#ffe08a';
+  for (let i = 3; i < N - 2; i += 3) { c.beginPath(); c.arc(px(i), py(i) - rr(i) * .35, rr(i) * .22, 0, TAU); c.fill(); }
+  const hx = px(0), hy = py(0), hr = 21 * S;
+  c.beginPath(); c.ellipse(hx - 4 * S, hy, hr * 1.15 + 2.2 * S, hr + 2.2 * S, 0, 0, TAU); c.fillStyle = 'rgba(200,255,232,.9)'; c.fill();
+  c.beginPath(); c.ellipse(hx - 4 * S, hy, hr * 1.15, hr, 0, 0, TAU); c.fillStyle = '#1f6f5f'; c.fill();
+  c.lineCap = 'round';
+  if (awake) {
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(hx - 6 * S, hy - 7 * S, 6.5 * S, 0, TAU); c.fill();
+    c.fillStyle = '#d6263c'; c.beginPath(); c.arc(hx - 8 * S, hy - 7 * S, 3 * S, 0, TAU); c.fill();
+    c.beginPath(); c.moveTo(hx - hr * 1.3, hy + 2 * S); c.lineTo(hx - 4 * S, hy + 4 * S); c.lineTo(hx - hr * 1.2, hy + 14 * S); c.closePath(); c.fillStyle = '#4b0f24'; c.fill();
+    if (e.t < 0.6) label(c, '!', hx + 2 * S, hy - 40 * S, 30 * S, '#ff6f8f');
+    c.fillStyle = '#fff'; for (let k = 0; k < 3; k++) { c.beginPath(); c.moveTo(hx - hr * 1.2 + k * 6 * S, hy + 2.5 * S); c.lineTo(hx - hr * 1.2 + k * 6 * S + 3 * S, hy + 7 * S); c.lineTo(hx - hr * 1.2 + k * 6 * S + 6 * S, hy + 3 * S); c.fill(); }
+  } else {
+    c.strokeStyle = '#0b2a25'; c.lineWidth = 2.6 * S;
+    c.beginPath(); c.arc(hx - 6 * S, hy - 8 * S, 5.5 * S, Math.PI * .1, Math.PI * .9); c.stroke();
+    c.beginPath(); c.moveTo(hx - hr * 1.15, hy + 7 * S); c.quadraticCurveTo(hx - hr * .6, hy + 11 * S, hx - 6 * S, hy + 8 * S); c.stroke();
+    for (let k = 0; k < 3; k++) {
+      const u = ((t * .6 + k / 3) % 1);
+      c.globalAlpha = 1 - u;
+      label(c, 'z', hx + (4 + u * 26) * S, hy - (22 + u * 34) * S, (13 + u * 12) * S, '#e8fff6');
+    }
+    c.globalAlpha = 1;
+  }
+}
+
+function drawHud() {
+  const top = safeT, x0 = Math.max(12, 12);
+  label(cx, String(G.score), x0, top + 20, 30, '#fff', 'left');
+  for (let i = 0; i < 3; i++) heart(cx, W / 2 - 26 + i * 26, top + 19, 9.5, i < G.lives);
+  let chipX = x0;
+  if (G.mode === 'voice' && mic.on) {
+    const mw = 92, mh = 8, my = top + 46;
+    pill(cx, x0, my, mw, mh, 'rgba(6,24,66,.55)');
+    const lv = clamp(mic.level, 0, 1); if (lv > .02) pill(cx, x0, my, Math.max(mh, mw * lv), mh, lv > .14 ? '#9dffd6' : '#6fb7ff');
+    chipX = x0 + mw + 8;
+  }
+  if (G.mult > 1) { pill(cx, chipX, top + 39, 40, 22, 'rgba(157,255,214,.95)'); cx.font = '800 15px ' + FONT; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillStyle = '#063a3a'; cx.fillText('\u00d7' + G.mult, chipX + 20, top + 50.5); }
+  const e = G.eel;
+  if (e && (e.ph === 'warn' || e.ph === 'pass')) {
+    const by = yMin + 6 * S, pulse = 1 + Math.sin(G.clock * 10) * .04;
+    const msg = e.ph === 'warn' ? 'Shh! Eel coming' : (G.mode === 'voice' ? 'Shh! Not a sound' : 'Shh! Hands off');
+    const bw = Math.min(W - 24, 250), bh = 40;
+    cx.save(); cx.translate(W / 2, by + bh / 2); cx.scale(pulse, pulse);
+    pill(cx, -bw / 2, -bh / 2, bw, bh, 'rgba(6,24,66,.8)');
+    cx.lineWidth = 2; cx.strokeStyle = '#ffe08a'; cx.stroke();
+    cx.font = '800 19px ' + FONT; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillStyle = '#ffe08a'; cx.fillText(msg, 0, e.ph === 'pass' ? -4 : 1);
+    if (e.ph === 'pass') { pill(cx, -bw / 2 + 22, 9, bw - 44, 6, 'rgba(255,255,255,.2)'); const f = clamp(e.noise / .45, 0, 1); if (f > .03) pill(cx, -bw / 2 + 22, 9, Math.max(6, (bw - 44) * f), 6, '#ff6f8f'); }
+    cx.restore();
+  }
+  if (G.state === 'play' && G.t < 6) {
+    cx.globalAlpha = clamp(Math.min(G.t * 2, 6 - G.t), 0, 1);
+    label(cx, G.mode === 'voice' ? 'Make noise to swim up' : 'Hold the screen to swim up', W / 2, H - safeB - 58, 19, '#fff');
+    label(cx, G.mode === 'voice' ? 'Go quiet to sink' : 'Let go to sink', W / 2, H - safeB - 34, 16, '#bfe9ff');
+    cx.globalAlpha = 1;
+  }
+  if (G.toastT > 0 && G.state !== 'menu') { cx.globalAlpha = clamp(G.toastT, 0, 1); label(cx, G.toast, W / 2, H - safeB - 90, 15, '#fff3cf'); cx.globalAlpha = 1; }
+  if (G.mode === 'voice' && actx && actx.state !== 'running' && (G.state === 'play' || G.state === 'countdown'))
+    label(cx, 'Tap once to wake the microphone', W / 2, H / 2 + 90 * S, 17, '#ffe08a');
+}
+
+function draw() {
+  cx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  cx.clearRect(0, 0, W, H);
+  cx.fillStyle = cam.on ? tintGrad : seaGrad; cx.fillRect(0, 0, W, H);
+  // light from the surface
+  cx.save(); cx.globalAlpha = cam.on ? .05 : .07; cx.fillStyle = '#fff';
+  for (let i = 0; i < 4; i++) {
+    const bx = W * (.1 + i * .27) + Math.sin(G.clock * .3 + i * 2) * 26, w = W * (.07 + (i % 2) * .05);
+    cx.beginPath(); cx.moveTo(bx, 0); cx.lineTo(bx + w, 0); cx.lineTo(bx + w * 1.6 - H * .22, H); cx.lineTo(bx - w * .8 - H * .22, H); cx.closePath(); cx.fill();
+  }
+  cx.restore();
+  cx.strokeStyle = 'rgba(255,255,255,.4)'; cx.lineWidth = 1.5;
+  for (const b of G.bubbles) { cx.beginPath(); cx.arc(b.x, b.y, b.r, 0, TAU); cx.stroke(); }
+
+  const playing = G.state !== 'menu';
+  cx.save();
+  if (G.shake > 0) cx.translate(rand(-1, 1) * G.shake * 22, rand(-1, 1) * G.shake * 22);
+  if (playing) {
+    for (const n of G.ents) {
+      if (n.k === 'p') {
+        const tw = 1 + Math.sin(G.clock * 6 + n.ph) * .18, r = 22 * S * tw;
+        cx.drawImage(SPR.plankton, n.x - r, n.y - r, r * 2, r * 2);
+        cx.beginPath(); cx.arc(n.x, n.y, n.r, 0, TAU); cx.fillStyle = '#f2fff9'; cx.fill();
+        cx.lineWidth = 1.5; cx.strokeStyle = 'rgba(20,120,110,.7)'; cx.stroke();
+      } else if (n.k === 'pearl') {
+        const r = 34 * S; cx.drawImage(SPR.pearl, n.x - r, n.y - r, r * 2, r * 2);
+        const g = cx.createRadialGradient(n.x - n.r * .3, n.y - n.r * .35, 1, n.x, n.y, n.r);
+        g.addColorStop(0, '#fff'); g.addColorStop(1, '#ffdf9a');
+        cx.beginPath(); cx.arc(n.x, n.y, n.r, 0, TAU); cx.fillStyle = g; cx.fill(); cx.lineWidth = 2; cx.strokeStyle = '#fff'; cx.stroke();
+        cx.save(); cx.translate(n.x, n.y); cx.rotate(G.clock * 1.5 + n.ph); cx.strokeStyle = 'rgba(255,255,255,.9)'; cx.lineWidth = 2; cx.lineCap = 'round';
+        cx.beginPath(); cx.moveTo(-n.r * 1.7, 0); cx.lineTo(-n.r * 1.25, 0); cx.moveTo(n.r * 1.25, 0); cx.lineTo(n.r * 1.7, 0); cx.moveTo(0, -n.r * 1.7); cx.lineTo(0, -n.r * 1.25); cx.moveTo(0, n.r * 1.25); cx.lineTo(0, n.r * 1.7); cx.stroke(); cx.restore();
+      } else drawUrchin(cx, n);
+    }
+    if (G.eel && (G.eel.ph === 'pass' || G.eel.ph === 'woke')) drawEel(cx, G.eel);
+    const j = G.jelly, a = j.inv > 0 ? (Math.sin(G.clock * 30) > 0 ? .35 : .9) : 1;
+    drawJelly(cx, j.x, j.y, S, j.mouth, j.pulse, j.vy, a);
+  }
+  for (const p of G.parts) {
+    cx.globalAlpha = clamp(p.life / p.max, 0, 1);
+    cx.beginPath(); cx.arc(p.x, p.y, p.r, 0, TAU);
+    if (p.col) { cx.fillStyle = p.col; cx.fill(); } else { cx.strokeStyle = 'rgba(255,255,255,.85)'; cx.lineWidth = 1.5; cx.stroke(); }
+  }
+  cx.globalAlpha = 1;
+  for (const t of G.texts) { cx.globalAlpha = clamp(t.life * 2, 0, 1); label(cx, t.s, clamp(t.x, 70, W - 70), t.y, t.size, t.col); }
+  cx.globalAlpha = 1;
+  cx.restore();
+
+  if (playing) drawHud();
+  if (G.state === 'countdown') {
+    const n = Math.max(1, Math.ceil(G.cd)), u = G.cd - Math.floor(G.cd);
+    label(cx, String(n), W / 2, H / 2 - 20 * S, (80 + u * 30) * S, '#fff');
+    label(cx, G.mode === 'voice' ? 'Quiet for a moment…' : 'Get ready', W / 2, H / 2 + 62 * S, 20, '#bfe9ff');
+  }
+  if (G.state === 'menu') {
+    lx.setTransform(DPR, 0, 0, DPR, 0, 0); lx.clearRect(0, 0, 120, 104);
+    const yell = Math.max(0, Math.sin(G.clock * 1.6));
+    drawJelly(lx, 60, 44 - yell * 5 + Math.sin(G.clock * 2) * 2, 1.05, yell * .9, G.jelly.pulse * (1 + yell), -yell * 120, 1);
+  }
+}
+
+/* ---------- loop ---------- */
+let last = 0;
+function frame(now) {
+  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
+  micRead(dt);
+  if (G.state === 'play') update(dt);
+  ambient(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', () => setTimeout(resize, 200));
+resize();
+window.__yellyfish = { G, mic, cam };
+requestAnimationFrame(now => { last = now; frame(now); });
+})();
+</script>
+</body>
+</html>
